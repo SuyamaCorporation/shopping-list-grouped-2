@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>売場別買物リスト</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  .grad { background: linear-gradient(135deg, #7c2d12 0%, #ea580c 40%, #fb923c 100%); min-height: 100vh; }
+  .glass { background: rgba(255, 247, 237, 0.94); border: 2px solid; }
+  .sec-produce  { border-color: #16a34a; }
+  .sec-meat     { border-color: #dc2626; }
+  .sec-dairy    { border-color: #0284c7; }
+  .sec-bakery   { border-color: #ca8a04; }
+  .sec-daily    { border-color: #7c3aed; }
+  .sec-frozen   { border-color: #0891b2; }
+  .sec-other    { border-color: #6b7280; }
+  .head-produce { background: linear-gradient(90deg, #bbf7d0, #86efac); }
+  .head-meat    { background: linear-gradient(90deg, #fecaca, #fca5a5); }
+  .head-dairy   { background: linear-gradient(90deg, #bae6fd, #7dd3fc); }
+  .head-bakery  { background: linear-gradient(90deg, #fde68a, #fcd34d); }
+  .head-daily   { background: linear-gradient(90deg, #ddd6fe, #c4b5fd); }
+  .head-frozen  { background: linear-gradient(90deg, #cffafe, #a5f3fc); }
+  .head-other   { background: linear-gradient(90deg, #e5e7eb, #d1d5db); }
+  .item-row.done .item-text { text-decoration: line-through; color: #9ca3af; }
+  .pop { animation: pop 0.35s ease-out; }
+  @keyframes pop {
+    0% { transform: scale(0.7); opacity: 0; }
+    60% { transform: scale(1.06); }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  .glow-input { box-shadow: 0 0 0 3px rgba(255, 237, 213, 0.4); }
+</style>
+</head>
+<body class="grad text-stone-50 py-6 px-4">
+<main class="max-w-4xl mx-auto">
+  <header class="mb-4 text-center">
+    <h1 class="text-3xl font-bold text-amber-100">🛒 売場別買物リスト</h1>
+    <p class="text-sm text-orange-100 mt-1">商品を入力すると7売場に自動分類</p>
+  </header>
+
+  <section class="bg-orange-950/40 rounded-2xl p-3 mb-4">
+    <form id="add-form" class="flex gap-2">
+      <input id="add-input" type="text" placeholder="例: 牛乳 / 鶏むね肉 / トマト" class="flex-1 bg-orange-50 text-orange-950 rounded-lg px-3 py-2 glow-input focus:outline-none" aria-label="商品名入力">
+      <button type="submit" class="py-2 px-5 rounded-lg bg-amber-400 hover:bg-amber-300 text-orange-950 font-bold" aria-label="リストに追加">➕ 追加</button>
+    </form>
+    <div class="flex justify-between items-center mt-2 text-xs text-orange-100">
+      <span aria-live="polite">合計: <span id="total-count">0</span> 件 / 済: <span id="done-count">0</span> 件</span>
+      <div class="flex gap-2">
+        <button id="clear-done" class="hover:text-amber-200 underline" aria-label="チェック済を削除">済を削除</button>
+        <button id="clear-all" class="hover:text-rose-300 underline" aria-label="全件削除">全削除</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="sections" class="grid grid-cols-1 md:grid-cols-2 gap-3"></section>
+
+  <p id="empty-msg" class="text-center text-orange-100 italic mt-4">まだ商品がありません。上のフォームから追加してください。</p>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const KEY = 'shopping-list-grouped:items';
+
+const SECTIONS = [
+  { key: 'produce', label: '🥬 青果',     keys: ['トマト','きゅうり','キャベツ','レタス','人参','にんじん','玉ねぎ','たまねぎ','じゃがいも','じゃが','大根','ピーマン','なす','茄子','ほうれん草','小松菜','ねぎ','長ねぎ','にんにく','生姜','しょうが','りんご','バナナ','みかん','レモン','ぶどう','いちご','メロン','スイカ','桃','梨','柿','野菜','果物','フルーツ','きのこ','しいたけ','えのき','まいたけ','しめじ','アボカド','ブロッコリー','カリフラワー'] },
+  { key: 'meat',    label: '🥩 肉・魚',   keys: ['肉','牛肉','豚肉','鶏肉','鶏','とり','ささみ','むね','もも','ベーコン','ソーセージ','ウインナー','ハム','ひき肉','挽肉','合挽','魚','まぐろ','マグロ','さけ','サケ','鮭','たら','タラ','さば','サバ','あじ','アジ','いわし','イワシ','えび','エビ','いか','イカ','たこ','タコ','しらす','ツナ缶','刺身','寿司','切身'] },
+  { key: 'dairy',   label: '🥛 乳製品・卵', keys: ['牛乳','ミルク','チーズ','ヨーグルト','バター','クリーム','生クリーム','卵','たまご','タマゴ','プリン','豆乳'] },
+  { key: 'bakery',  label: '🍞 パン・米麺', keys: ['パン','食パン','クロワッサン','バゲット','ベーグル','米','ごはん','お米','小麦粉','薄力粉','強力粉','麺','うどん','そば','ラーメン','パスタ','スパゲッティ','スパゲティ','そうめん','焼きそば','餃子の皮'] },
+  { key: 'daily',   label: '🧻 日用品',   keys: ['ティッシュ','トイレットペーパー','洗剤','石鹸','せっけん','シャンプー','リンス','歯ブラシ','歯磨き','タオル','スポンジ','ラップ','アルミホイル','ゴミ袋','ジップロック','洗濯','柔軟剤','掃除','除菌','ウェットティッシュ'] },
+  { key: 'frozen',  label: '❄️ 冷凍',     keys: ['冷凍','アイス','アイスクリーム','シャーベット','冷食','冷凍ピザ','冷凍餃子','冷凍うどん','冷凍チャーハン'] },
+  { key: 'other',   label: '🛍 その他',   keys: [] }
+];
+
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function classify(name) {
+  const n = String(name).toLowerCase();
+  for (const sec of SECTIONS) {
+    if (sec.key === 'other') continue;
+    for (const kw of sec.keys) {
+      if (n.includes(kw.toLowerCase())) return sec.key;
+    }
+  }
+  return 'other';
+}
+
+let items = [];
+
+function load() {
+  try { items = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { items = []; }
+  if (!Array.isArray(items)) items = [];
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(items)); }
+
+function render() {
+  const total = items.length;
+  const done = items.filter(i => i.done).length;
+  $('#total-count').textContent = total;
+  $('#done-count').textContent = done;
+  $('#empty-msg').classList.toggle('hidden', total > 0);
+
+  const sec = $('#sections');
+  sec.innerHTML = SECTIONS.map(s => {
+    const list = items.map((it, idx) => ({ it, idx })).filter(x => x.it.section === s.key);
+    if (list.length === 0) return '';
+    const rows = list.map(({ it, idx }) => `
+      <li class="item-row flex items-center gap-2 py-1 px-2 rounded hover:bg-orange-50 ${it.done ? 'done' : ''}">
+        <input type="checkbox" data-idx="${idx}" class="toggle w-5 h-5 accent-emerald-600" ${it.done ? 'checked' : ''} aria-label="${escapeHtml(it.name)}を済にする">
+        <span class="item-text flex-1 text-orange-950 text-sm">${escapeHtml(it.name)}</span>
+        <button data-idx="${idx}" class="del text-rose-500 hover:text-rose-400 text-sm px-1" aria-label="${escapeHtml(it.name)}を削除">×</button>
+      </li>`).join('');
+    return `<div class="glass sec-${s.key} rounded-2xl overflow-hidden pop">
+      <div class="head-${s.key} px-3 py-2 font-bold text-orange-950 text-sm flex justify-between">
+        <span>${s.label}</span>
+        <span class="text-xs">${list.length} 件</span>
+      </div>
+      <ul class="px-2 py-1">${rows}</ul>
+    </div>`;
+  }).join('');
+
+  document.querySelectorAll('.toggle').forEach(c => c.addEventListener('change', () => {
+    const i = parseInt(c.dataset.idx);
+    items[i].done = c.checked;
+    save(); render();
+  }));
+  document.querySelectorAll('.del').forEach(b => b.addEventListener('click', () => {
+    const i = parseInt(b.dataset.idx);
+    items.splice(i, 1);
+    save(); render();
+  }));
+}
+
+$('#add-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('#add-input').value.trim();
+  if (!name) return;
+  if (items.length >= 200) { alert('上限200件に達しました'); return; }
+  items.push({ name, section: classify(name), done: false, at: Date.now() });
+  save(); render();
+  $('#add-input').value = '';
+  $('#add-input').focus();
+});
+
+$('#clear-done').addEventListener('click', () => {
+  if (!confirm('チェック済を削除しますか？')) return;
+  items = items.filter(i => !i.done);
+  save(); render();
+});
+$('#clear-all').addEventListener('click', () => {
+  if (!confirm('全件削除しますか？')) return;
+  items = []; save(); render();
+});
+
+load();
+if (items.length === 0) {
+  items = [
+    { name: '牛乳',       section: classify('牛乳'),       done: false, at: Date.now() },
+    { name: '鶏むね肉',   section: classify('鶏むね肉'),   done: false, at: Date.now() },
+    { name: 'トマト',     section: classify('トマト'),     done: false, at: Date.now() },
+    { name: '食パン',     section: classify('食パン'),     done: false, at: Date.now() },
+    { name: 'ティッシュ', section: classify('ティッシュ'), done: false, at: Date.now() },
+    { name: '冷凍餃子',   section: classify('冷凍餃子'),   done: false, at: Date.now() }
+  ];
+  save();
+}
+render();
+</script>
+</body>
+</html>
